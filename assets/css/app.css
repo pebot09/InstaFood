@@ -366,3 +366,4 @@ kbd { font-family: var(--font); font-size: 12px; border: 1px solid var(--line); 
 @media (hover: none) { .kbd-hint { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.paste textarea { width: 100%; border: 1px solid var(--line); background: var(--paper); border-radius: var(--r-s); padding: 11px 13px; font-size: 14px; outline: none; resize: vertical; font-family: ui-monospace, Menlo, monospace; }
