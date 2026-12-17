@@ -1,5 +1,5 @@
 // Service worker: app shell em cache, dados sempre tentando a rede primeiro.
-const VERSION = 'instafood-v1';
+const VERSION = 'instafood-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'assets/css/app.css', 'assets/js/app.js', 'assets/js/store.js', 'assets/js/parser.js', 'assets/js/smart.js',

@@ -196,6 +196,31 @@ export const store = {
     return j;
   },
 
+  // ---------------------------------------------------------- fotos
+  localPhotos: (() => { try { return JSON.parse(localStorage.getItem('instafood:photos') || '{}'); } catch { return {}; } })(),
+  photoOf(r) {
+    if (this.localPhotos[r.id]) return this.localPhotos[r.id];
+    const m = this.user.marks[r.id];
+    if (m?.photo) return m.photo;
+    return r.photo || null;
+  },
+  async uploadPhoto(id, dataUrl) {
+    this.localPhotos[id] = dataUrl;
+    try { localStorage.setItem('instafood:photos', JSON.stringify(this.localPhotos)); } catch {}
+    this.emit('data');
+    if (!this.cfg.token) return 'local';
+    const path = `images/user/${id}-${Date.now().toString(36)}.jpg`;
+    const res = await this.api(`contents/${path}`, { method: 'PUT', body: JSON.stringify({ message: `Foto da receita ${id}`, content: dataUrl.split(',')[1], branch: this.cfg.branch }) });
+    if (!res.ok) throw new Error(`GitHub respondeu ${res.status}`);
+    this.setMark(id, { photo: path });
+    return 'online';
+  },
+  resetPhoto(id) {
+    delete this.localPhotos[id];
+    try { localStorage.setItem('instafood:photos', JSON.stringify(this.localPhotos)); } catch {}
+    this.setMark(id, { photo: null });
+  },
+
   exportJSON() { return JSON.stringify(this.user, null, 2); },
   importJSON(text) { this.user = merge(this.user, JSON.parse(text)); this.persist(); },
 };

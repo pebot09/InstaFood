@@ -1,6 +1,6 @@
 // Gera data/recipes.json a partir de data/source/receitas.md + tools/curation.tsv
 // Uso: node tools/build-data.mjs [--table]
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { parseFile, buildRecipe, fmtMinutes, CUISINE, PROTEIN, COURSE } from '../assets/js/parser.js';
 
 const root = new URL('..', import.meta.url);
@@ -16,11 +16,21 @@ for (const line of readFileSync(new URL('tools/curation.tsv', root), 'utf8').spl
   if (!cur[key].cuisine || !cur[key].course || (p !== '-' && !cur[key].protein)) throw new Error(`curadoria inválida: ${line}`);
 }
 
+const creditsUrl = new URL('images/credits.json', root);
+const credits = existsSync(creditsUrl) ? JSON.parse(readFileSync(creditsUrl, 'utf8')) : {};
+const photoFor = (id) => {
+  for (const dir of ['stock', 'covers']) {
+    const rel = `images/${dir}/${id}.jpg`;
+    if (existsSync(new URL(rel, root))) return { photo: rel, ...(credits[id] ? { photoCredit: credits[id] } : {}), photoSource: dir === 'covers' ? 'reel' : 'stock' };
+  }
+  return {};
+};
 const blocks = parseFile(md);
 const recipes = blocks.map((b, i) => {
   const key = `L${b.lote}-${b.num}`;
   if (!cur[key]) throw new Error(`sem curadoria: ${key}`);
-  return buildRecipe(b, { order: i + 1, ...cur[key] });
+  const r = buildRecipe(b, { order: i + 1, ...cur[key] });
+  return { ...r, ...photoFor(r.id) };
 });
 const ids = new Set();
 for (const r of recipes) { if (ids.has(r.id)) r.id += `-${r.lote}-${r.num}`; ids.add(r.id); }

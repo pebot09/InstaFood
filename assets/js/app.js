@@ -22,6 +22,11 @@ function saveUI() { localStorage.setItem(LS_UI, JSON.stringify(ui)); }
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 
 const posterCache = new Map();
+const pic = (r) => {
+  const src = store.photoOf(r);
+  return art(r) + (src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : '');
+};
+const groupIcon = (name) => poster({ id: 'g:' + name, course: ui.group === 'course' ? name : 'Prato principal', cuisine: ui.group === 'cuisine' ? name : '', protein: ui.group === 'protein' ? name : null }, { label: false });
 const art = (r) => {
   const k = `${r.id}|${r.course}|${r.cuisine}|${r.protein}`;
   if (!posterCache.has(k)) posterCache.set(k, poster(r));
@@ -48,7 +53,7 @@ function cardHTML(r, { why = '', i = 0, small = false } = {}) {
   const badges = [m.fav && icon('heart', 'fill'), m.queue && icon('bookmark', 'fill'), m.cooked?.length && icon('check')].filter(Boolean);
   return `<article class="card" style="animation-delay:${Math.min(i, 16) * 22}ms">
     <a href="#/r/${encodeURIComponent(r.id)}" aria-label="${esc(r.title)}">
-      <div class="poster">${art(r)}</div>
+      <div class="poster">${pic(r)}</div>
       <h3>${esc(r.title)}</h3>
     </a>
     ${badges.length ? `<div class="badges">${badges.map((b) => `<span class="badge">${b}</span>`).join('')}</div>` : ''}
@@ -59,7 +64,7 @@ function cardHTML(r, { why = '', i = 0, small = false } = {}) {
 }
 function rowHTML(r, extra = '') {
   return `<a class="row" href="#/r/${encodeURIComponent(r.id)}">
-    <div class="poster">${art(r)}</div>
+    <div class="poster">${pic(r)}</div>
     <div><h3>${esc(r.title)}</h3><div class="meta">${[r.cuisine, ...metaBits(r).map((b) => b.replace(/<\/?b>/g, ''))].join(' · ')}</div>${extra}</div>
     ${r.url ? `<span class="icon-btn" data-open="${esc(r.url)}" title="Abrir reel">${icon('external', 's')}</span>` : '<span></span>'}
   </a>`;
@@ -290,7 +295,7 @@ function renderResults() {
   let i = 0;
   $('#results').innerHTML = groups.map((g) => `
     <section class="group">
-      ${g.name ? `<div class="group-h"><h2>${esc(g.name)}</h2><span class="n">${g.items.length}</span></div>` : ''}
+      ${g.name ? `<div class="group-h"><span class="g-ico">${groupIcon(g.name)}</span><h2>${esc(g.name)}</h2><span class="n">${g.items.length}</span></div>` : ''}
       ${ui.layout === 'grid'
         ? `<div class="grid">${g.items.map((r) => cardHTML(r, { i: i++ })).join('')}</div>`
         : `<div class="list">${g.items.map((r) => rowHTML(r)).join('')}</div>`}
@@ -378,7 +383,7 @@ function detail(id) {
   view().innerHTML = `<article class="detail">
     <button class="icon-btn back" data-act="back" title="Voltar">${icon('back')}</button>
     <div class="d-hero">
-      <div class="poster">${art(r)}</div>
+      <div class="poster">${pic(r)}</div>
       <div>
         <div class="eyebrow">${esc([r.cuisine, r.course, r.protein].filter(Boolean).join(' · '))}</div>
         <h1 class="d-title">${esc(r.title)}</h1>
@@ -387,6 +392,7 @@ function detail(id) {
           ${r.url ? `<a class="link" href="${esc(r.url)}" target="_blank" rel="noopener">ver reel ↗</a>` : ''}
         </div>
         ${r.style ? `<div class="d-style">${esc(r.style)}</div>` : ''}
+        ${photoNote(r)}
       </div>
     </div>
     <div class="facts">${facts.map(([k, v, tip], i) => `<div class="fact" ${tip ? `data-tip="${i}"` : ''}><small>${k}</small><span>${v}</span></div>`).join('')}</div>
@@ -397,6 +403,7 @@ function detail(id) {
       <button class="icon-btn" data-act="cooked" title="Fiz hoje">${icon('check')}</button>
       <button class="icon-btn" data-act="cart" title="Lista de compras">${icon('cart')}</button>
       <button class="icon-btn" data-act="share" title="Compartilhar">${icon('share')}</button>
+      <label class="icon-btn" title="Trocar foto">${icon('camera')}<input type="file" accept="image/*" id="photoin" hidden></label>
       <a class="icon-btn" href="#/editar/${encodeURIComponent(r.id)}" title="Editar">${icon('edit')}</a>
       <span class="sep"></span>
       ${steps.length ? `<button class="btn small primary" data-act="cook">${icon('pot', 's')} Cozinhar</button>` : ''}
@@ -433,6 +440,14 @@ function detail(id) {
     const k = +li.dataset.ing; ck.has(k) ? ck.delete(k) : ck.add(k); li.classList.toggle('done');
     $('[data-act="uncheck"]').textContent = ck.size ? 'desmarcar' : '';
   });
+  $('#photoin').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    toast('Enviando foto…');
+    try {
+      const res = await store.uploadPhoto(r.id, await resizeImage(f));
+      toast(res === 'online' ? 'Foto salva online (aparece nos outros aparelhos em ~1 min)' : 'Foto salva neste aparelho');
+    } catch (err) { toast('Não consegui enviar: ' + err.message); }
+  };
   const note = $('#note'); let nt;
   note.addEventListener('input', () => { clearTimeout(nt); nt = setTimeout(() => store.setMark(r.id, { note: note.value }), 700); });
   view().onclick = (e) => {
@@ -447,9 +462,34 @@ function detail(id) {
     if (a === 'cart') shoppingSheet(r, ck);
     if (a === 'share') shareRecipe(r);
     if (a === 'cook') cookMode(r, steps);
+    if (a === 'photo-reset') { store.resetPhoto(r.id); toast('Voltou para a foto original'); }
     if (a === 'uncheck') { ck.clear(); $$('.ing li.done').forEach((li) => li.classList.remove('done')); t.textContent = ''; }
     if (a === 'back') history.length > 1 ? history.back() : (location.hash = '#/');
   };
+}
+
+function photoNote(r) {
+  const own = store.localPhotos[r.id] || store.mark(r.id).photo;
+  if (own) return `<div class="photo-note">sua foto · <button class="link" data-act="photo-reset">usar a original</button></div>`;
+  if (r.photoSource === 'stock') {
+    const c = r.photoCredit || {};
+    return `<div class="photo-note">foto ilustrativa${c.author ? ` · ${esc(c.author)}` : ''}${c.license ? ` · ${esc(c.license)}` : ''}${c.url ? ` · <a class="link" href="${esc(c.url)}" target="_blank" rel="noopener">Wikimedia</a>` : ''}</div>`;
+  }
+  if (!r.photo) return '<div class="photo-note">sem foto — toque na câmera para adicionar</div>';
+  return '';
+}
+function resizeImage(file, max = 1000) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/jpeg', 0.82)); URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => reject(new Error('imagem inválida'));
+    img.src = URL.createObjectURL(file);
+  });
 }
 
 function cookedSheet(r) {
@@ -675,7 +715,7 @@ function pantry() {
   const res = pantryMatch(store.all(), list).slice(0, 40);
   $('#pres').innerHTML = !list.length ? '' : !res.length ? '<div class="empty">Nenhuma receita usa esses ingredientes.</div>' : `
     <div class="group-h"><h2>Dá pra fazer</h2><span class="n">ordenado pelo quanto você já tem</span></div>
-    ${res.map(({ r, have, need, pct }) => `<a class="match" href="#/r/${encodeURIComponent(r.id)}"><div class="poster">${art(r)}</div><div>
+    ${res.map(({ r, have, need, pct }) => `<a class="match" href="#/r/${encodeURIComponent(r.id)}"><div class="poster">${pic(r)}</div><div>
       <h3>${esc(r.title)}</h3><div class="bar"><i style="width:${Math.round(pct * 100)}%"></i></div>
       <div class="miss">${Math.round(pct * 100)}% · tem ${have.length}${need.length ? ` · falta: <b>${need.slice(0, 5).map((n) => esc(n.name || n.text)).join(', ')}</b>${need.length > 5 ? ` +${need.length - 5}` : ''}` : ' · tem tudo!'}</div></div></a>`).join('')}`;
   setTimeout(() => $('#pin')?.focus({ preventScroll: true }), 50);
