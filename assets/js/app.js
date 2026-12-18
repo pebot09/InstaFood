@@ -252,6 +252,7 @@ function explore() {
       <button class="chip" data-act="filters">${icon('sliders', 's')} Filtros</button>
       <span class="spacer"></span>
       <span class="count" id="count"></span>
+      <button class="icon-btn hidden" id="foldall" data-act="fold-all" title="Fechar todas as categorias">${icon('up')}</button>
       <button class="icon-btn" data-act="layout" title="Alternar grade/lista">${icon(ui.layout === 'grid' ? 'list' : 'grid')}</button>
     </div>
     <div class="chips" id="fchips"></div>
@@ -294,12 +295,46 @@ function renderResults() {
   }
   let i = 0;
   $('#results').innerHTML = groups.map((g) => `
-    <section class="group">
-      ${g.name ? `<div class="group-h"><span class="g-ico">${groupIcon(g.name)}</span><h2>${esc(g.name)}</h2><span class="n">${g.items.length}</span></div>` : ''}
+    <section class="group${g.name && isFolded(g.name) ? ' folded' : ''}">
+      ${g.name ? `<div class="group-h fold" data-grp="${esc(g.name)}" role="button" tabindex="0" aria-expanded="${!isFolded(g.name)}"><span class="g-ico">${groupIcon(g.name)}</span><h2>${esc(g.name)}</h2><span class="n">${g.items.length}</span><span class="chev">${icon('down', 's')}</span></div>` : ''}
       ${ui.layout === 'grid'
         ? `<div class="grid">${g.items.map((r) => cardHTML(r, { i: i++ })).join('')}</div>`
         : `<div class="list">${g.items.map((r) => rowHTML(r)).join('')}</div>`}
     </section>`).join('');
+  syncFoldAll();
+}
+
+// ---- categorias recolhíveis (estado por tipo de agrupamento)
+function foldedList() { ui.folded ||= {}; return (ui.folded[ui.group] ||= []); }
+function isFolded(name) { return (ui.folded?.[ui.group] || []).includes(name); }
+function toggleFold(h) {
+  const name = h.dataset.grp, list = foldedList(), i = list.indexOf(name);
+  if (i >= 0) list.splice(i, 1); else list.push(name);
+  saveUI();
+  const sec = h.closest('.group'), folded = i < 0;
+  sec.classList.toggle('folded', folded);
+  h.setAttribute('aria-expanded', String(!folded));
+  // se o cabeçalho estava "grudado" no topo, traz a seção de volta pra vista
+  if (folded && sec.getBoundingClientRect().top < 0) sec.scrollIntoView({ block: 'start' });
+  syncFoldAll();
+}
+function syncFoldAll() {
+  const b = $('#foldall'); if (!b) return;
+  const hs = [...document.querySelectorAll('#results .group-h.fold')];
+  b.classList.toggle('hidden', hs.length < 2);
+  const allFolded = hs.length && hs.every((h) => h.closest('.group').classList.contains('folded'));
+  b.dataset.state = allFolded ? 'open' : 'close';
+  b.title = allFolded ? 'Abrir todas as categorias' : 'Fechar todas as categorias';
+  b.innerHTML = icon(allFolded ? 'down' : 'up');
+}
+function foldAll() {
+  const hs = [...document.querySelectorAll('#results .group-h.fold')];
+  const close = $('#foldall').dataset.state === 'close';
+  ui.folded ||= {};
+  ui.folded[ui.group] = close ? hs.map((h) => h.dataset.grp) : [];
+  saveUI();
+  hs.forEach((h) => { h.closest('.group').classList.toggle('folded', close); h.setAttribute('aria-expanded', String(!close)); });
+  syncFoldAll();
 }
 
 function nowStrip(all, ctx) {
@@ -946,6 +981,8 @@ document.addEventListener('click', (e) => {
   const tadd = t.closest('[data-tadd]'); if (tadd) { const tm = timers.find((x) => x.id === tadd.dataset.tadd); if (tm) tm.end += 60000; renderTimers(); return; }
   const unf = t.closest('[data-unf]');
   if (unf) { const k = unf.dataset.unf; const v = unf.dataset.v; if (Array.isArray(ui.f[k])) ui.f[k] = ui.f[k].filter((x) => x !== v); else ui.f[k] = 0; saveUI(); renderResults(); return; }
+  const grp = t.closest('#results .group-h.fold');
+  if (grp) { toggleFold(grp); return; }
   const a = t.closest('[data-act]')?.dataset.act;
   if (!a) {
     const card = t.closest('#results a[href^="#/r/"], #now a[href^="#/r/"]');
@@ -957,9 +994,11 @@ document.addEventListener('click', (e) => {
   if (a === 'clear-f') { ui.f = {}; saveUI(); closeSheet(); renderResults(); }
   if (a === 'clear-q') { ui.q = ''; saveUI(); explore(); $('#q').focus(); }
   if (a === 'clear-all') { ui.q = ''; ui.f = {}; saveUI(); explore(); }
+  if (a === 'fold-all') foldAll();
   if (a === 'layout') { ui.layout = ui.layout === 'grid' ? 'list' : 'grid'; saveUI(); explore(); }
 });
 document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('#results .group-h.fold')) { e.preventDefault(); toggleFold(e.target); return; }
   if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) {
     e.preventDefault(); if (current !== '') location.hash = '#/'; setTimeout(() => $('#q')?.focus(), 30);
   }
